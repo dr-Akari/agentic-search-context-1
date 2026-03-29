@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Context-1 Agent Harness</title>
+<style>
+/* ── Reset & base ─────────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0d1117;
+  --surface:#161b22;
+  --surface2:#21262d;
+  --border:#30363d;
+  --text:#e6edf3;
+  --muted:#8b949e;
+  --accent:#58a6ff;
+  --green:#3fb950;
+  --yellow:#d29922;
+  --red:#f85149;
+  --orange:#f0883e;
+  --purple:#bc8cff;
+  --cyan:#39d353;
+  /* tool colours */
+  --search:#388bfd;
+  --grep:#bc8cff;
+  --read:#3fb950;
+  --prune:#f0883e;
+  --manager:#e3b341;
+  --radius:6px;
+  --font:system-ui,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;
+  --mono:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;
+}
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.5}
+
+/* ── Layout ───────────────────────────────────────────────────── */
+.app{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+
+header{
+  display:flex;align-items:center;gap:12px;
+  padding:10px 20px;
+  background:var(--surface);
+  border-bottom:1px solid var(--border);
+  flex-shrink:0;
+}
+.logo{font-weight:700;font-size:15px;letter-spacing:.5px;color:var(--text)}
+.logo span{color:var(--accent)}
+.mode-toggle{display:flex;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin-left:auto}
+.mode-toggle button{
+  padding:5px 14px;font-size:12px;font-weight:600;
+  background:transparent;border:none;color:var(--muted);cursor:pointer;
+  transition:background .15s,color .15s;
+}
+.mode-toggle button.active{background:var(--accent);color:#000}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex-shrink:0}
+.status-dot.idle{background:var(--muted)}
+.status-dot.running{background:var(--yellow);animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+.query-bar{
+  display:flex;gap:8px;align-items:flex-start;
+  padding:12px 20px;
+  background:var(--surface);
+  border-bottom:1px solid var(--border);
+  flex-shrink:0;
+}
+.query-bar textarea{
+  flex:1;resize:vertical;min-height:52px;max-height:160px;
+  background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);
+  color:var(--text);padding:10px 12px;font-size:14px;font-family:var(--font);
+  outline:none;transition:border-color .15s;
+}
+.query-bar textarea:focus{border-color:var(--accent)}
+.btn{
+  padding:9px 18px;border-radius:var(--radius);border:none;cursor:pointer;
+  font-size:13px;font-weight:600;transition:opacity .15s;
+}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn-primary{background:var(--accent);color:#000}
+.btn-ghost{background:var(--surface2);color:var(--text);border:1px solid var(--border)}
+.btn:not(:disabled):hover{opacity:.85}
+
+.main-content{display:flex;flex:1;overflow:hidden}
+
+/* ── Timeline (left) ──────────────────────────────────────────── */
+.timeline-panel{
+  flex:1;overflow-y:auto;padding:16px 20px;
+  display:flex;flex-direction:column;gap:12px;
+}
+.timeline-panel::-webkit-scrollbar{width:6px}
+.timeline-panel::-webkit-scrollbar-track{background:transparent}
+.timeline-panel::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+
+.empty-state{
+  margin:auto;text-align:center;color:var(--muted);padding:60px 20px;
+}
+.empty-state h2{font-size:18px;margin-bottom:8px;color:var(--text)}
+.empty-state p{font-size:13px;line-height:1.7}
+.kbd{
+  display:inline-block;padding:1px 6px;
+  background:var(--surface2);border:1px solid var(--border);
+  border-radius:3px;font-family:var(--mono);font-size:11px;
+}
+
+/* ── Detail pane (right) ─────────────────────────────────────── */
+.detail-panel{
+  width:420px;border-left:1px solid var(--border);
+  display:flex;flex-direction:column;overflow:hidden;flex-shrink:0;
+}
+.detail-header{
+  padding:10px 16px;font-size:12px;font-weight:600;
+  color:var(--muted);border-bottom:1px solid var(--border);
+  text-transform:uppercase;letter-spacing:.6px;flex-shrink:0;
+}
+.detail-body{flex:1;overflow-y:auto;padding:16px;font-size:13px}
+.detail-body::-webkit-scrollbar{width:6px}
+.detail-body::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+.detail-placeholder{color:var(--muted);font-size:13px;margin-top:40px;text-align:center}
+
+/* ── Status bar ───────────────────────────────────────────────── */
+.status-bar{
+  display:flex;align-items:center;gap:16px;
+  padding:6px 20px;
+  background:var(--surface);border-top:1px solid var(--border);
+  font-size:11px;color:var(--muted);flex-shrink:0;
+}
+.badge{
+  padding:1px 7px;border-radius:10px;font-size:10px;font-weight:700;
+  text-transform:uppercase;letter-spacing:.5px;
+}
+.badge-unrestricted{background:#0d4a1a;color:var(--green)}
+.badge-soft{background:#3d2800;color:var(--yellow)}
+.badge-hard{background:#3d0a0a;color:var(--red)}
+
+/* ── Turn card ────────────────────────────────────────────────── */
+.turn-card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius);overflow:hidden;
+}
+.turn-header{
+  display:flex;align-items:center;gap:8px;
+  padding:8px 14px;background:var(--surface2);
+  border-bottom:1px solid var(--border);
+  cursor:pointer;user-select:none;
+}
+.turn-header:hover{background:var(--border)}
+.turn-label{font-weight:700;font-size:12px;color:var(--accent)}
+.turn-stats{margin-left:auto;font-size:11px;color:var(--muted);display:flex;gap:12px}
+.turn-body{padding:12px 14px;display:flex;flex-direction:column;gap:10px}
+
+/* ── Token budget bar ─────────────────────────────────────────── */
+.budget-bar{margin-top:4px}
+.budget-track{
+  height:4px;background:var(--border);border-radius:2px;overflow:hidden;
+}
+.budget-fill{
+  height:100%;border-radius:2px;transition:width .4s ease;
+}
+.budget-fill.unrestricted{background:var(--green)}
+.budget-fill.soft{background:var(--yellow)}
+.budget-fill.hard{background:var(--red)}
+.budget-label{font-size:10px;color:var(--muted);margin-top:3px;text-align:right}
+
+/* ── Reasoning block ─────────────────────────────────────────── */
+.reasoning-block{
+  background:var(--bg);border:1px solid var(--border);
+  border-radius:var(--radius);padding:10px 12px;
+  font-size:13px;line-height:1.65;color:var(--muted);
+  max-height:200px;overflow-y:auto;
+}
+.reasoning-block.has-content{color:var(--text)}
+.reasoning-label{
+  font-size:10px;font-weight:700;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px;
+}
+.thinking-cursor::after{content:"▋";animation:blink .7s infinite;font-size:10px}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:0}}
+
+/* ── Tool call card ───────────────────────────────────────────── */
+.tool-call{
+  border:1px solid var(--border);border-radius:var(--radius);
+  overflow:hidden;cursor:pointer;
+}
+.tool-call-header{
+  display:flex;align-items:center;gap:8px;padding:7px 12px;
+  font-size:12px;font-weight:700;
+}
+.tool-call-header .tool-icon{font-size:14px}
+.tool-call-header .tool-name{color:inherit}
+.tool-call-header .tool-args{
+  color:var(--muted);font-family:var(--mono);font-size:11px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;
+}
+.tool-call-header .result-count{
+  margin-left:auto;font-size:11px;color:var(--muted);font-weight:400;
+  white-space:nowrap;
+}
+.tool-search .tool-call-header{background:#0d2340;border-bottom:1px solid #1b4470;color:var(--search)}
+.tool-grep   .tool-call-header{background:#1e0d3d;border-bottom:1px solid #40247a;color:var(--grep)}
+.tool-read   .tool-call-header{background:#0d2a15;border-bottom:1px solid #1e5c2d;color:var(--read)}
+.tool-prune  .tool-call-header{background:#2d1600;border-bottom:1px solid #5c2f00;color:var(--prune)}
+.tool-call-preview{
+  padding:8px 12px;font-size:12px;color:var(--muted);
+  font-family:var(--mono);white-space:pre-wrap;word-break:break-word;
+  max-height:80px;overflow:hidden;
+  position:relative;
+}
+.tool-call-preview::after{
+  content:"";position:absolute;bottom:0;left:0;right:0;height:24px;
+  background:linear-gradient(transparent,var(--surface));
+}
+
+/* ── Final answer card ────────────────────────────────────────── */
+.final-answer-card{
+  border:1px solid #1b5e20;background:#071a0b;
+  border-radius:var(--radius);overflow:hidden;
+}
+.final-answer-card .fa-header{
+  display:flex;align-items:center;gap:8px;
+  padding:10px 14px;background:#0a2f12;border-bottom:1px solid #1b5e20;
+  font-weight:700;font-size:13px;color:var(--green);
+}
+.final-answer-card .fa-body{padding:14px;font-size:13px;line-height:1.7;color:var(--text)}
+
+/* ── Manager section ─────────────────────────────────────────── */
+.manager-card{
+  border:1px solid #5c4400;background:#1a1200;
+  border-radius:var(--radius);overflow:hidden;
+}
+.manager-card .mc-header{
+  display:flex;align-items:center;gap:8px;
+  padding:9px 14px;background:#2a1e00;border-bottom:1px solid #5c4400;
+  font-weight:700;font-size:12px;color:var(--manager);
+}
+.manager-card .mc-body{padding:12px 14px;font-size:12px;color:var(--text)}
+.sub-query-pill{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:3px 10px;border-radius:10px;
+  background:#2a1e00;border:1px solid #5c4400;
+  font-size:11px;color:var(--manager);margin:3px;
+}
+.sub-query-block{
+  border-left:2px solid var(--manager);padding-left:12px;margin:8px 0;
+}
+.synthesis-block{
+  background:var(--bg);border:1px solid var(--border);
+  border-radius:var(--radius);padding:12px;font-size:13px;line-height:1.7;
+}
+
+/* ── Detail pane content ─────────────────────────────────────── */
+.detail-section{margin-bottom:16px}
+.detail-section h3{
+  font-size:11px;font-weight:700;color:var(--muted);
+  text-transform:uppercase;letter-spacing:.6px;margin-bottom:8px;
+}
+.detail-section pre{
+  background:var(--bg);border:1px solid var(--border);
+  border-radius:var(--radius);padding:10px;
+  font-family:var(--mono);font-size:12px;
+  white-space:pre-wrap;word-break:break-all;
+  max-height:400px;overflow-y:auto;color:var(--text);
+}
+.chunk-card{
+  background:var(--bg);border:1px solid var(--border);
+  border-radius:var(--radius);padding:10px;margin-bottom:8px;
+}
+.chunk-card .chunk-meta{
+  font-size:10px;color:var(--muted);margin-bottom:6px;
+  font-family:var(--mono);
+}
+.chunk-card .chunk-text{font-size:12px;line-height:1.6;color:var(--text)}
+.rank-badge{
+  display:inline-flex;align-items:center;justify-content:center;
+  width:22px;height:22px;border-radius:50%;
+  background:var(--accent);color:#000;font-size:10px;font-weight:700;
+  flex-shrink:0;
+}
+.doc-result{
+  display:flex;gap:10px;margin-bottom:12px;
+  padding:10px;background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);
+}
+.doc-result .doc-info{flex:1;min-width:0}
+.doc-result .doc-title{font-weight:600;font-size:13px;color:var(--text);margin-bottom:4px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.doc-result .doc-meta{font-size:11px;color:var(--muted);font-family:var(--mono);margin-bottom:6px}
+.doc-result .doc-justification{font-size:12px;color:var(--muted);line-height:1.5}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- Header -->
+  <header>
+    <div class="status-dot idle" id="statusDot"></div>
+    <div class="logo">Context<span>-1</span> Agent Harness</div>
+    <div class="mode-toggle">
+      <button class="active" id="btnDirect" onclick="setMode('direct')">Direct</button>
+      <button id="btnManager" onclick="setMode('manager')">Manager LLM</button>
+    </div>
+  </header>
+
+  <!-- Query bar -->
+  <div class="query-bar">
+    <textarea id="queryInput" placeholder="Ask a question… (Ctrl+Enter to run)"
+      rows="2" onkeydown="handleKey(event)"></textarea>
+    <button class="btn btn-primary" id="runBtn" onclick="startRun()">Run</button>
+    <button class="btn btn-ghost" onclick="clearAll()">Clear</button>
+  </div>
+
+  <!-- Main -->
+  <div class="main-content">
+    <!-- Timeline -->
+    <div class="timeline-panel" id="timeline">
+      <div class="empty-state">
+        <h2>Ready to search</h2>
+        <p>Enter a question above and click <strong>Run</strong>.<br>
+           The agent's full reasoning trace will appear here in real time.<br><br>
+           <span class="kbd">Ctrl</span> + <span class="kbd">Enter</span> to submit &nbsp;·&nbsp;
+           <span class="kbd">Direct</span> mode sends your query straight to Context-1<br>
+           <span class="kbd">Manager LLM</span> mode decomposes the query and synthesises an answer
+        </p>
+      </div>
+    </div>
+
+    <!-- Detail pane -->
+    <div class="detail-panel">
+      <div class="detail-header">Detail</div>
+      <div class="detail-body" id="detailBody">
+        <p class="detail-placeholder">Click any tool call or result to see full details.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Status bar -->
+  <div class="status-bar">
+    <span class="badge badge-unrestricted" id="phaseBadge">unrestricted</span>
+    <span id="statTurn">Turn 0</span>
+    <span id="statTokens">0 / 32 768 tokens</span>
+    <span id="statTime">0.0 s</span>
+    <span id="statChunks">0 chunks seen</span>
+    <span style="margin-left:auto;color:var(--muted)">Context-1 Agent Harness</span>
+  </div>
+</div>
+
+<script>
+// ──────────────────────────────────────────────────────────────────
+// State
+// ──────────────────────────────────────────────────────────────────
+let mode = 'direct';
+let es = null;
+let startTime = null;
+let timerInterval = null;
+let currentTurnEl = null;
+let currentReasoningEl = null;
+let currentToolEls = {};   // call_index -> {header, preview} el refs
+let detailData = {};        // call_index -> {args, result}
+let managerSubIdx = -1;
+
+// ──────────────────────────────────────────────────────────────────
+// Mode toggle
+// ──────────────────────────────────────────────────────────────────
+function setMode(m) {
+  mode = m;
+  document.getElementById('btnDirect').classList.toggle('active', m === 'direct');
+  document.getElementById('btnManager').classList.toggle('active', m === 'manager');
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Key handler
+// ──────────────────────────────────────────────────────────────────
+function handleKey(e) {
+  if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); startRun(); }
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Run
+// ──────────────────────────────────────────────────────────────────
+async function startRun() {
+  const query = document.getElementById('queryInput').value.trim();
+  if (!query) return;
+  if (es) { es.close(); es = null; }
+
+  clearTimeline();
+  setStatus('running');
+  startTime = Date.now();
+  timerInterval = setInterval(updateTimer, 200);
+  document.getElementById('runBtn').disabled = true;
+
+  // POST /run → get session_id → open SSE stream
+  let sessionId;
+  try {
+    const resp = await fetch('/run', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({query, mode}),
+    });
+    if (!resp.ok) throw new Error(await resp.text());
+    const data = await resp.json();
+    sessionId = data.session_id;
+  } catch(err) {
+    appendError(`Failed to start run: ${err.message}`);
+    setStatus('idle');
+    clearInterval(timerInterval);
+    document.getElementById('runBtn').disabled = false;
+    return;
+  }
+
+  es = new EventSource(`/stream/${sessionId}`);
+  es.onmessage = (e) => dispatch(JSON.parse(e.data));
+  es.onerror   = () => { setStatus('idle'); stopTimer(); document.getElementById('runBtn').disabled = false; };
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Event dispatcher
+// ──────────────────────────────────────────────────────────────────
+function dispatch(ev) {
+  switch(ev.event_type) {
+    case 'turn_start':            onTurnStart(ev); break;
+    case 'thinking_token':        onThinkingToken(ev); break;
+    case 'tool_call_start':       onToolCallStart(ev); break;
+    case 'tool_call_args_delta':  onToolArgsDelta(ev); break;
+    case 'tool_call_complete':    onToolCallComplete(ev); break;
+    case 'tool_result':           onToolResult(ev); break;
+    case 'turn_end':              onTurnEnd(ev); break;
+    case 'final_answer':          onFinalAnswer(ev); break;
+    case 'error':                 appendError(ev.message, ev.turn); break;
+    case 'stream_end':            onStreamEnd(); break;
+    case 'keepalive':             break;
+    case 'manager_plan':          onManagerPlan(ev); break;
+    case 'manager_subquery_start':onManagerSubStart(ev); break;
+    case 'manager_subquery_end':  onManagerSubEnd(ev); break;
+    case 'manager_synthesis_token':onSynthesisToken(ev); break;
+    case 'manager_final':         onManagerFinal(ev); break;
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Turn lifecycle
+// ──────────────────────────────────────────────────────────────────
+function onTurnStart(ev) {
+  updateStat('statTurn', `Turn ${ev.turn}`);
+  updatePhase(ev.phase);
+  updateTokens(ev.token_count);
+
+  const card = el('div', 'turn-card');
+  const hdr  = el('div', 'turn-header');
+  hdr.innerHTML = `
+    <span class="turn-label">Turn ${ev.turn}</span>
+    <span class="badge badge-${ev.phase}" style="font-size:9px">${ev.phase}</span>
+    <span class="turn-stats">
+      <span id="turn-tokens-${ev.turn}">${fmtTokens(ev.token_count)}</span>
+    </span>`;
+  hdr.onclick = () => body.classList.toggle('hidden');
+
+  const body = el('div', 'turn-body');
+  card.append(hdr, body);
+
+  getTimeline().append(card);
+  currentTurnEl = body;
+  currentToolEls = {};
+  detailData = {};
+
+  // Reasoning block
+  const rb = el('div', 'reasoning-block');
+  const rl = el('div', 'reasoning-label');
+  rl.textContent = '🧠 Reasoning';
+  const rt = el('div', '');
+  rt.id = `reasoning-${ev.turn}`;
+  rt.classList.add('thinking-cursor');
+  rb.append(rl, rt);
+  body.append(rb);
+  currentReasoningEl = rt;
+
+  scrollBottom();
+}
+
+function onTurnEnd(ev) {
+  // Remove cursor from reasoning
+  if(currentReasoningEl) currentReasoningEl.classList.remove('thinking-cursor');
+
+  // Token budget bar
+  const pct = Math.min(100, (ev.token_count / 32768) * 100);
+  const bar = el('div', 'budget-bar');
+  bar.innerHTML = `
+    <div class="budget-track">
+      <div class="budget-fill ${ev.phase}" style="width:${pct.toFixed(1)}%"></div>
+    </div>
+    <div class="budget-label">${fmtTokens(ev.token_count)} / 32 768 (${pct.toFixed(1)}%) — ${ev.phase}</div>`;
+  if(currentTurnEl) currentTurnEl.append(bar);
+
+  updateTokens(ev.token_count);
+  updatePhase(ev.phase);
+  // Update turn header token count
+  const ts = document.getElementById(`turn-tokens-${ev.turn}`);
+  if(ts) ts.textContent = fmtTokens(ev.token_count);
+
+  scrollBottom();
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Reasoning streaming
+// ──────────────────────────────────────────────────────────────────
+function onThinkingToken(ev) {
+  if(!currentReasoningEl) return;
+  if(!currentReasoningEl.parentElement.classList.contains('has-content')) {
+    currentReasoningEl.parentElement.classList.add('has-content');
+  }
+  currentReasoningEl.textContent += ev.delta;
+  // Auto-scroll reasoning box
+  const rb = currentReasoningEl.closest('.reasoning-block');
+  if(rb) rb.scrollTop = rb.scrollHeight;
+  scrollBottom();
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Tool calls
+// ──────────────────────────────────────────────────────────────────
+const TOOL_META = {
+  search_corpus: {icon:'🔍', cls:'tool-search', label:'search_corpus'},
+  grep_corpus:   {icon:'🔎', cls:'tool-grep',   label:'grep_corpus'},
+  read_document: {icon:'📄', cls:'tool-read',   label:'read_document'},
+  prune_chunks:  {icon:'✂️', cls:'tool-prune',  label:'prune_chunks'},
+};
+
+function onToolCallStart(ev) {
+  if(!currentTurnEl) return;
+  const meta = TOOL_META[ev.tool_name] || {icon:'🔧', cls:'', label:ev.tool_name};
+  const wrap = el('div', `tool-call ${meta.cls}`);
+  const hdr  = el('div', 'tool-call-header');
+  hdr.innerHTML = `
+    <span class="tool-icon">${meta.icon}</span>
+    <span class="tool-name">${meta.label}</span>
+    <span class="tool-args" id="tc-args-${ev.call_index}">…</span>
+    <span class="result-count" id="tc-count-${ev.call_index}"></span>`;
+
+  const prev = el('div', 'tool-call-preview');
+  prev.id = `tc-prev-${ev.call_index}`;
+  prev.textContent = '';
+  wrap.append(hdr, prev);
+
+  const idx = ev.call_index;
+  wrap.onclick = () => showDetail(idx);
+
+  if(!detailData[idx]) detailData[idx] = {tool_name: ev.tool_name, args_raw: '', result: ''};
+  currentToolEls[idx] = {wrap, hdr, prev};
+  currentTurnEl.append(wrap);
+  scrollBottom();
+}
+
+function onToolArgsDelta(ev) {
+  const rec = detailData[ev.call_index];
+  if(rec) rec.args_raw += ev.args_delta;
+  const argsEl = document.getElementById(`tc-args-${ev.call_index}`);
+  if(argsEl) {
+    const raw = rec ? rec.args_raw : '';
+    // Show first string value as preview
+    const m = raw.match(/"([^"]{3,60})"/);
+    argsEl.textContent = m ? `(${m[1]})` : '…';
+  }
+}
+
+function onToolCallComplete(ev) {
+  const rec = detailData[ev.call_index];
+  if(rec) { rec.args = ev.args; }
+  const argsEl = document.getElementById(`tc-args-${ev.call_index}`);
+  if(argsEl) {
+    const q = ev.args.query || ev.args.pattern || ev.args.document_id
+              || (ev.args.chunk_ids ? `${ev.args.chunk_ids.length} chunks` : '');
+    argsEl.textContent = q ? `(${q})` : '';
+  }
+}
+
+function onToolResult(ev) {
+  const rec = detailData[ev.call_index];
+  if(rec) rec.result = ev.result;
+
+  const prev = document.getElementById(`tc-prev-${ev.call_index}`);
+  if(prev) {
+    prev.textContent = ev.result.slice(0, 300) + (ev.result.length > 300 ? '\n…' : '');
+  }
+  // Count results
+  const countEl = document.getElementById(`tc-count-${ev.call_index}`);
+  if(countEl) {
+    const m = ev.result.match(/→ (\d+)/);
+    if(m) countEl.textContent = `${m[1]} results`;
+    else if(ev.tool_name === 'prune_chunks') {
+      const pm = ev.result.match(/removed (\d+)/);
+      if(pm) countEl.textContent = `${pm[1]} pruned`;
+    }
+  }
+  scrollBottom();
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Final answer
+// ──────────────────────────────────────────────────────────────────
+function onFinalAnswer(ev) {
+  if(currentReasoningEl) currentReasoningEl.classList.remove('thinking-cursor');
+
+  const docs = parseFinalAnswer(ev.content);
+
+  const card = el('div', 'final-answer-card');
+  card.innerHTML = `
+    <div class="fa-header">
+      ✅ Final Answer — ${ev.total_turns} turn${ev.total_turns!==1?'s':''}, ${fmtTokens(ev.total_tokens)} tokens
+    </div>
+    <div class="fa-body" id="fa-body"></div>`;
+
+  const body = card.querySelector('#fa-body');
+  if(docs.length > 0) {
+    docs.forEach((d, i) => {
+      const dc = el('div', 'doc-result');
+      dc.innerHTML = `
+        <div class="rank-badge">${i+1}</div>
+        <div class="doc-info">
+          <div class="doc-title">${esc(d.title || d.document_id || 'Document')}</div>
+          <div class="doc-meta">doc: ${esc(d.document_id || '')}  chunk: ${esc(d.chunk_id || '')}</div>
+          <div class="doc-justification">${esc(d.justification || '')}</div>
+        </div>`;
+      body.append(dc);
+    });
+  } else {
+    // Plain text answer
+    const pre = el('div','');
+    pre.style.cssText = 'white-space:pre-wrap;line-height:1.7';
+    pre.textContent = ev.content;
+    body.append(pre);
+  }
+
+  getTimeline().append(card);
+
+  // Also show in detail pane
+  showDetailContent('Final Answer', ev.content, docs);
+  scrollBottom();
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Manager events
+// ──────────────────────────────────────────────────────────────────
+let synthEl = null;
+
+function onManagerPlan(ev) {
+  const card = el('div', 'manager-card');
+  card.innerHTML = `
+    <div class="mc-header">🗂️ Manager Plan — ${ev.sub_queries.length} sub-quer${ev.sub_queries.length===1?'y':'ies'}</div>
+    <div class="mc-body">
+      <div style="margin-bottom:6px;color:var(--muted);font-size:12px">${esc(ev.reasoning)}</div>
+      <div>${ev.sub_queries.map((q,i)=>`<span class="sub-query-pill">${i+1}. ${esc(q)}</span>`).join('')}</div>
+    </div>`;
+  getTimeline().append(card);
+  scrollBottom();
+}
+
+function onManagerSubStart(ev) {
+  managerSubIdx = ev.index;
+  const lbl = el('div','');
+  lbl.style.cssText = 'font-size:11px;color:var(--manager);font-weight:700;padding:4px 0';
+  lbl.textContent = `── Sub-query ${ev.index+1}: ${ev.sub_query}`;
+  getTimeline().append(lbl);
+  scrollBottom();
+}
+
+function onManagerSubEnd(ev) {
+  // Brief summary
+  const lbl = el('div','');
+  lbl.style.cssText = 'font-size:11px;color:var(--muted);padding:2px 0 8px 0';
+  lbl.textContent = `   Sub-query ${ev.index+1} complete.`;
+  getTimeline().append(lbl);
+  scrollBottom();
+}
+
+function onSynthesisToken(ev) {
+  if(!synthEl) {
+    const card = el('div','manager-card');
+    const hdr  = el('div','mc-header');
+    hdr.textContent = '✍️ Manager Synthesis';
+    const body = el('div','mc-body');
+    const sb = el('div','synthesis-block');
+    sb.id = 'synthesis-content';
+    body.append(sb);
+    card.append(hdr, body);
+    getTimeline().append(card);
+    synthEl = sb;
+  }
+  synthEl.textContent += ev.delta;
+  scrollBottom();
+}
+
+function onManagerFinal(ev) {
+  synthEl = null;
+  scrollBottom();
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Stream end / errors
+// ──────────────────────────────────────────────────────────────────
+function onStreamEnd() {
+  if(es) { es.close(); es = null; }
+  setStatus('idle');
+  stopTimer();
+  document.getElementById('runBtn').disabled = false;
+}
+
+function appendError(msg, turn) {
+  const e = el('div','');
+  e.style.cssText = 'padding:8px 12px;background:#2d0a0a;border:1px solid var(--red);border-radius:var(--radius);color:var(--red);font-size:12px';
+  e.textContent = `⚠ ${turn ? `Turn ${turn}: ` : ''}${msg}`;
+  getTimeline().append(e);
+  scrollBottom();
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Detail pane
+// ──────────────────────────────────────────────────────────────────
+function showDetail(idx) {
+  const rec = detailData[idx];
+  if(!rec) return;
+  showDetailContent(
+    `${TOOL_META[rec.tool_name]?.label || rec.tool_name}`,
+    rec.result,
+    null,
+    rec.args,
+  );
+}
+
+function showDetailContent(title, result, docs, args) {
+  const db = document.getElementById('detailBody');
+  db.innerHTML = '';
+
+  const h = el('div','detail-section');
+  const ht = el('h3',''); ht.textContent = title;
+  h.append(ht);
+  db.append(h);
+
+  if(args && Object.keys(args).length > 0) {
+    const s = el('div','detail-section');
+    const l = el('h3',''); l.textContent = 'Arguments';
+    const pre = el('pre',''); pre.textContent = JSON.stringify(args, null, 2);
+    s.append(l, pre); db.append(s);
+  }
+
+  if(docs && docs.length > 0) {
+    const s = el('div','detail-section');
+    const l = el('h3',''); l.textContent = `Retrieved Documents (${docs.length})`;
+    s.append(l);
+    docs.forEach((d, i) => {
+      const c = el('div','chunk-card');
+      c.innerHTML = `
+        <div class="chunk-meta">#${i+1} · doc: ${esc(d.document_id||'')} · chunk: ${esc(d.chunk_id||'')}</div>
+        <div class="chunk-text">${esc(d.justification || d.text || '')}</div>`;
+      s.append(c);
+    });
+    db.append(s);
+  } else if(result) {
+    const s = el('div','detail-section');
+    const l = el('h3',''); l.textContent = 'Result';
+    const pre = el('pre',''); pre.textContent = result;
+    s.append(l, pre); db.append(s);
+  }
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Helpers
+// ──────────────────────────────────────────────────────────────────
+function parseFinalAnswer(text) {
+  const m = text.match(/<final_answer>([\s\S]*?)<\/final_answer>/);
+  if(!m) return [];
+  try { return JSON.parse(m[1].trim()); } catch { return []; }
+}
+
+function el(tag, cls) {
+  const e = document.createElement(tag);
+  if(cls) e.className = cls;
+  return e;
+}
+function esc(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
+function fmtTokens(n) {
+  return Number(n).toLocaleString() + ' tk';
+}
+function getTimeline() {
+  const tl = document.getElementById('timeline');
+  // Remove empty state on first real content
+  const es = tl.querySelector('.empty-state');
+  if(es) es.remove();
+  return tl;
+}
+function scrollBottom() {
+  const tl = document.getElementById('timeline');
+  tl.scrollTop = tl.scrollHeight;
+}
+function setStatus(s) {
+  const dot = document.getElementById('statusDot');
+  dot.className = `status-dot ${s}`;
+}
+function updatePhase(p) {
+  const b = document.getElementById('phaseBadge');
+  b.className = `badge badge-${p}`;
+  b.textContent = p;
+}
+function updateTokens(n) {
+  document.getElementById('statTokens').textContent =
+    `${Number(n).toLocaleString()} / 32 768 tokens`;
+}
+function updateStat(id, val) {
+  const e = document.getElementById(id);
+  if(e) e.textContent = val;
+}
+function updateTimer() {
+  if(!startTime) return;
+  const s = ((Date.now() - startTime) / 1000).toFixed(1);
+  updateStat('statTime', `${s} s`);
+}
+function stopTimer() { clearInterval(timerInterval); timerInterval = null; }
+
+function clearTimeline() {
+  const tl = document.getElementById('timeline');
+  tl.innerHTML = '';
+  currentTurnEl = null;
+  currentReasoningEl = null;
+  currentToolEls = {};
+  detailData = {};
+  synthEl = null;
+  managerSubIdx = -1;
+  document.getElementById('detailBody').innerHTML =
+    '<p class="detail-placeholder">Click any tool call or result to see full details.</p>';
+  updateStat('statTurn', 'Turn 0');
+  updateStat('statTokens', '0 / 32 768 tokens');
+  updateStat('statTime', '0.0 s');
+  updateStat('statChunks', '0 chunks seen');
+  updatePhase('unrestricted');
+}
+
+function clearAll() {
+  if(es) { es.close(); es = null; }
+  setStatus('idle');
+  stopTimer();
+  document.getElementById('runBtn').disabled = false;
+  document.getElementById('queryInput').value = '';
+  // Re-add empty state
+  const tl = document.getElementById('timeline');
+  tl.innerHTML = `
+    <div class="empty-state">
+      <h2>Ready to search</h2>
+      <p>Enter a question above and click <strong>Run</strong>.<br>
+         The agent's full reasoning trace will appear here in real time.<br><br>
+         <span class="kbd">Ctrl</span> + <span class="kbd">Enter</span> to submit &nbsp;·&nbsp;
+         <span class="kbd">Direct</span> mode sends your query straight to Context-1<br>
+         <span class="kbd">Manager LLM</span> mode decomposes the query and synthesises an answer
+      </p>
+    </div>`;
+  document.getElementById('detailBody').innerHTML =
+    '<p class="detail-placeholder">Click any tool call or result to see full details.</p>';
+  currentTurnEl = null; currentReasoningEl = null;
+  currentToolEls = {}; detailData = {}; synthEl = null;
+  updatePhase('unrestricted');
+  updateStat('statTurn','Turn 0');
+  updateStat('statTokens','0 / 32 768 tokens');
+  updateStat('statTime','0.0 s');
+  updateStat('statChunks','0 chunks seen');
+}
+</script>
+</body>
+</html>
